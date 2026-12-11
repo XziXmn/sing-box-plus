@@ -398,8 +398,18 @@ func parseMieruLink(link string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if u.Hostname() == "" || u.Port() == "" {
-		return nil, fmt.Errorf("mieru target missing server or port")
+	server := u.Hostname()
+	if server == "" {
+		return nil, fmt.Errorf("mieru target missing server")
+	}
+	// 官方简单链接把端口放在 query (?port=2999), 标准 authority 端口作为兼容回退
+	portText := strings.TrimSpace(u.Port())
+	if portText == "" {
+		portText = strings.TrimSpace(u.Query().Get("port"))
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port < 1 || port > 65535 {
+		return nil, fmt.Errorf("mieru target missing valid port")
 	}
 	var username, password string
 	if u.User != nil {
@@ -412,14 +422,14 @@ func parseMieruLink(link string) (map[string]any, error) {
 	if password == "" {
 		password = u.Query().Get("password")
 	}
-	protocol := u.Query().Get("protocol")
-	if protocol == "" {
+	protocol := strings.ToUpper(strings.TrimSpace(u.Query().Get("protocol")))
+	if protocol != "UDP" {
 		protocol = "TCP"
 	}
 	return map[string]any{
 		"type":     "mieru",
-		"server":   u.Hostname(),
-		"port":     u.Port(),
+		"server":   server,
+		"port":     port,
 		"username": username,
 		"password": password,
 		"network":  protocol,

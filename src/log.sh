@@ -24,10 +24,28 @@ log_set() {
             ;;
         none)
             rm -rf $is_log_dir/*.log
-            cat <<<$(jq '.log={"disabled":true}' $is_config_json) >$is_config_json
+            is_log_cfg_tmp=$is_config_json.tmp.$$
+            jq '.log={"disabled":true}' "$is_config_json" >"$is_log_cfg_tmp" || {
+                rm -f "$is_log_cfg_tmp"
+                err "更新 config.json 失败."
+            }
+            mv -f "$is_log_cfg_tmp" "$is_config_json" || {
+                rm -f "$is_log_cfg_tmp"
+                err "写入 config.json 失败."
+            }
             ;;
         *)
-            cat <<<$(jq '.log={output:"/var/log/'$is_core'/access.log",level:"'$is_log_level_use'","timestamp":true}' $is_config_json) >$is_config_json
+            is_log_cfg_tmp=$is_config_json.tmp.$$
+            jq --arg output "$is_log_dir/access.log" --arg level "$is_log_level_use" \
+                '.log={output:$output,level:$level,"timestamp":true}' \
+                "$is_config_json" >"$is_log_cfg_tmp" || {
+                rm -f "$is_log_cfg_tmp"
+                err "更新 config.json 失败."
+            }
+            mv -f "$is_log_cfg_tmp" "$is_config_json" || {
+                rm -f "$is_log_cfg_tmp"
+                err "写入 config.json 失败."
+            }
             ;;
         esac
 

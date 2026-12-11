@@ -235,7 +235,7 @@ sing-box bbr
 
 系统自带 BBR 会优先检测当前系统实际可用的拥塞控制算法；如果 `tcp_available_congestion_control` 中存在 `bbr`，即可启用并写入 `/etc/sysctl.d/99-sing-box-plus-bbr.conf`。
 
-BBRv3 和亚太机器 TCP 调优会调用 BBRv3 脚本。脚本会先检测 `/tmp/sing-box-plus-bbrv3.sh` 是否存在，不存在或为空时才下载。
+BBRv3 和亚太机器 TCP 调优会调用 BBRv3 脚本。脚本会先检测 `/etc/sing-box/bin/bbrv3.sh` 是否存在，不存在或为空时才下载（权限 700）。
 
 ## 常用命令
 

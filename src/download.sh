@@ -15,7 +15,7 @@ get_latest_version() {
     esac
     if [[ $2 == beta && $1 == core ]]; then
         # 取最新的 prerelease 版本, e.g., v1.15.0-alpha.13
-        latest_ver=$(_wget -qO- "https://api.github.com/repos/$repo/releases?per_page=10?v=$RANDOM" | jq -r '[.[] | select(.prerelease)][0].tag_name // empty')
+        latest_ver=$(_wget -qO- "https://api.github.com/repos/$repo/releases?per_page=10&v=$RANDOM" | jq -r '[.[] | select(.prerelease)][0].tag_name // empty')
         # 仓库没有 prerelease 时回退最新稳定版
         [[ ! $latest_ver ]] && latest_ver=$(_wget -qO- "https://api.github.com/repos/$repo/releases/latest?v=$RANDOM" | grep tag_name | grep -E -o 'v([0-9.]+)')
     else

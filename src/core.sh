@@ -198,6 +198,21 @@ get_pbk() {
     is_private_key=${is_tmp_pbk[0]}
 }
 
+# compare core version (major.minor) without sort -V, for BusyBox/Alpine
+# usage: is_core_ver_ge <version> <required_major> <required_minor>
+is_core_ver_ge() {
+    local ver=${1#v}
+    local req_major=$2
+    local req_minor=$3
+    local major minor
+    ver=${ver%%-*}
+    major=${ver%%.*}
+    minor=${ver#*.}
+    minor=${minor%%.*}
+    [[ $major =~ ^[0-9]+$ && $minor =~ ^[0-9]+$ ]] || return 1
+    [[ $major -gt $req_major || ( $major -eq $req_major && $minor -ge $req_minor ) ]]
+}
+
 show_list() {
     PS3=''
     COLUMNS=1
@@ -888,19 +903,12 @@ add() {
 
     if [[ ${is_new_protocol,,} == 'mieru' ]]; then
         [[ $(cat $is_core_dir/bin/core-flavor 2>/dev/null) == mbox ]] || err "Mieru 需要 mbox 核心, 请先执行: $(_green "$is_core update core") 切换到 mbox."
-        [[ ! $is_mieru_transport ]] && {
-            echo -ne "传输模式 (TCP/UDP), 回车默认 TCP:"
-            read -r is_mieru_transport
-            [[ ${is_mieru_transport^^} == UDP ]] && is_mieru_transport=UDP || is_mieru_transport=TCP
-        }
     fi
 
     if [[ ${is_new_protocol,,} == 'anytls' ]]; then
         is_core_check_ver=$($is_core_bin version 2>/dev/null | head -n1 | cut -d " " -f3)
         [[ $is_core_check_ver ]] || is_core_check_ver=$is_core_ver
-        is_core_major=$(echo "$is_core_check_ver" | cut -d. -f1)
-        is_core_minor=$(echo "$is_core_check_ver" | cut -d. -f2)
-        if [[ ${is_core_major:-0} -lt 1 || ${is_core_major:-0} -eq 1 && ${is_core_minor:-0} -lt 12 ]]; then
+        if ! is_core_ver_ge "$is_core_check_ver" 1 12; then
             err "当前 sing-box 版本 ($is_core_check_ver) 不支持 AnyTLS，请先升级 sing-box core 到 1.12.0 或更高版本。"
         fi
     fi
@@ -948,6 +956,16 @@ add() {
         [[ $4 ]] && is_anytls_domain=$4
         is_add_opts="[port] [password] [domain]"
         ;;
+    mieru*)
+        is_use_port=$2
+        is_use_pass=$3
+        [[ $4 && ${4,,} != 'auto' ]] && {
+            is_use_trans=${4^^}
+            [[ $is_use_trans != TCP && $is_use_trans != UDP ]] && err "($4) 不是有效的传输模式, 仅支持 TCP 或 UDP."
+            is_mieru_transport=$is_use_trans
+        }
+        is_add_opts="[port] [password] [TCP|UDP]"
+        ;;
     socks)
         is_socks=1
         is_use_port=$2
@@ -956,6 +974,12 @@ add() {
         is_add_opts="[port] [username] [password]"
         ;;
     esac
+
+    if [[ ${is_new_protocol,,} == 'mieru' && ! $is_mieru_transport ]]; then
+        echo -ne "传输模式 (TCP/UDP), 回车默认 TCP:"
+        read -r is_mieru_transport
+        [[ ${is_mieru_transport^^} == UDP ]] && is_mieru_transport=UDP || is_mieru_transport=TCP
+    fi
 
     [[ $1 && ! $is_change ]] && {
         msg "\n使用协议: $is_new_protocol"
@@ -1291,7 +1315,8 @@ get() {
             net=mieru
             is_protocol=$net
             [[ ! $password ]] && password=$uuid
-            is_users="users:[{name:\"user\",password:\"$password\"}]"
+            [[ ! $is_mieru_user ]] && is_mieru_user=user
+            is_users="users:[{name:\"$is_mieru_user\",password:\"$password\"}]"
             json_str="$is_users,transport:\"${is_mieru_transport:-TCP}\""
             ;;
         anytls*)
@@ -1301,8 +1326,9 @@ get() {
             is_users="users:[{password:\"$password\"}]"
             if [[ $is_anytls_domain ]]; then
                 # sing-box >= 1.14.0 uses certificate_provider; older uses acme
-                is_core_minor=$(echo "$is_core_ver" | cut -d. -f2)
-                if [[ ${is_core_minor:-0} -ge 14 ]]; then
+                is_anytls_core_ver=$($is_core_bin version 2>/dev/null | head -n1 | cut -d " " -f3)
+                [[ $is_anytls_core_ver ]] || is_anytls_core_ver=$is_core_ver
+                if is_core_ver_ge "$is_anytls_core_ver" 1 14; then
                     is_anytls_tls="tls:{enabled:true,certificate_provider:{type:\"acme\",domain:[\"$is_anytls_domain\"]}}"
                 else
                     is_anytls_tls="tls:{enabled:true,acme:{domain:[\"$is_anytls_domain\"]}}"
@@ -1855,7 +1881,7 @@ main() {
         fix-all)
             is_dont_auto_exit=1
             msg
-            for v in $(ls $is_conf_dir | grep .json$ | sed '/dynamic-port-.*-link/d'); do
+            for v in $(ls $is_conf_dir | grep .json$ | sed '/dynamic-port-.*-link/d;/^relay-chain-/d'); do
                 msg "fix: $v"
                 change $v full
             done

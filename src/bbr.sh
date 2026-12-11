@@ -166,16 +166,28 @@ _bbrv3_prepare_sudo() {
 _bbrv3_run() {
 	local bbrv3_input=$1
 	local bbrv3_url="https://raw.githubusercontent.com/byJoey/Actions-bbr-v3/main/install.sh"
-	local bbrv3_script="/tmp/sing-box-plus-bbrv3.sh"
+	local bbrv3_dir="${is_core_dir:-/etc/sing-box}/bin"
+	local bbrv3_script="$bbrv3_dir/bbrv3.sh"
 
+	mkdir -p "$bbrv3_dir" || err "创建 BBRv3 脚本目录失败: $bbrv3_dir"
 	if [[ ! -s "$bbrv3_script" ]]; then
+		local bbrv3_tmp="$bbrv3_script.tmp.$$"
 		msg "\n未检测到 BBRv3 脚本，开始下载 > $bbrv3_url"
-		_wget -t 3 -q -O "$bbrv3_script" "$bbrv3_url" || err "下载 BBRv3 脚本失败."
+		_wget -t 3 -q -O "$bbrv3_tmp" "$bbrv3_url" || {
+			rm -f "$bbrv3_tmp"
+			err "下载 BBRv3 脚本失败."
+		}
+		[[ -s "$bbrv3_tmp" ]] || {
+			rm -f "$bbrv3_tmp"
+			err "BBRv3 脚本不存在或为空."
+		}
+		chmod 700 "$bbrv3_tmp"
+		mv -f "$bbrv3_tmp" "$bbrv3_script"
 	else
 		msg "\n检测到 BBRv3 脚本 > $bbrv3_script"
 	fi
 	[[ -s "$bbrv3_script" ]] || err "BBRv3 脚本不存在或为空."
-	chmod +x "$bbrv3_script"
+	chmod 700 "$bbrv3_script"
 	_bbrv3_prepare_sudo
 	if [[ $bbrv3_input ]]; then
 		printf "%b" "$bbrv3_input" | bash "$bbrv3_script"

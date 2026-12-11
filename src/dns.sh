@@ -50,16 +50,34 @@ dns_set() {
         fi
     fi
     is_dns_use_bak=$is_dns_use
+    is_dns_cfg_tmp=$is_config_json.tmp.$$
     if [[ $is_dns_use == "none" ]]; then
-        cat <<<$(jq '.|.dns={}|del(.route.default_domain_resolver)' $is_config_json) >$is_config_json
+        jq '.|.dns={}|del(.route.default_domain_resolver)' "$is_config_json" >"$is_dns_cfg_tmp" || {
+            rm -f "$is_dns_cfg_tmp"
+            err "更新 config.json 失败."
+        }
     else
         if [[ $is_dns_new ]]; then
-            dns_set_server $is_dns_use
-            cat <<<$(jq '.|.dns.servers=[{tag:"dns",type:"'$is_dns_type'",server:"'$is_dns_use'",domain_resolver:"local"},{tag:"local",type:"local"}]|.route.default_domain_resolver="dns"' $is_config_json) >$is_config_json
+            dns_set_server "$is_dns_use"
+            jq --arg type "$is_dns_type" --arg server "$is_dns_use" \
+                '.|.dns.servers=[{tag:"dns",type:$type,server:$server,domain_resolver:"local"},{tag:"local",type:"local"}]|.route.default_domain_resolver="dns"' \
+                "$is_config_json" >"$is_dns_cfg_tmp" || {
+                rm -f "$is_dns_cfg_tmp"
+                err "更新 config.json 失败."
+            }
         else
-            cat <<<$(jq '.dns.servers=[{address:"'$is_dns_use'",address_resolver:"local"},{tag:"local",address:"local"}]' $is_config_json) >$is_config_json
+            jq --arg address "$is_dns_use" \
+                '.dns.servers=[{address:$address,address_resolver:"local"},{tag:"local",address:"local"}]' \
+                "$is_config_json" >"$is_dns_cfg_tmp" || {
+                rm -f "$is_dns_cfg_tmp"
+                err "更新 config.json 失败."
+            }
         fi
     fi
+    mv -f "$is_dns_cfg_tmp" "$is_config_json" || {
+        rm -f "$is_dns_cfg_tmp"
+        err "写入 config.json 失败."
+    }
     manage restart &
     msg "\n已更新 DNS 为: $(_green $is_dns_use_bak)\n"
 }

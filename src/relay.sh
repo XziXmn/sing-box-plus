@@ -353,6 +353,24 @@ relay_build_inbound_json() {
     is_no_auto_tls=
 }
 
+relay_url_decode() {
+    local str=$1 out= char hex
+    while [[ $str ]]; do
+        if [[ $str == %??* ]]; then
+            hex=${str:1:2}
+            if [[ $hex =~ ^[0-9A-Fa-f]{2}$ ]]; then
+                printf -v char "\\x$hex"
+                out+=$char
+                str=${str:3}
+                continue
+            fi
+        fi
+        out+=${str:0:1}
+        str=${str:1}
+    done
+    printf '%s' "$out"
+}
+
 relay_parse_mieru_target() {
     # 官方简单分享链接: mierus://user:pass@host?profile=x&port=2999&protocol=TCP
     # 纯 bash 解析, 不依赖 relay-parser 二进制 (release 版不含 mieru 支持)
@@ -363,7 +381,7 @@ relay_parse_mieru_target() {
         query=${link#*\?}
         link=${link%%\?*}
     }
-    local host=$link user=user pass=
+    local host=$link user= pass=
     if [[ $link == *@* ]]; then
         user=${link%%@*}
         host=${link#*@}
@@ -372,20 +390,39 @@ relay_parse_mieru_target() {
             user=${user%%:*}
         fi
     fi
+    user=$(relay_url_decode "$user")
+    pass=$(relay_url_decode "$pass")
     local rest=$query pair key val port= proto=TCP
     while [[ $rest ]]; do
         pair=${rest%%&*}
         [[ $pair == "$rest" ]] && rest= || rest=${rest#*&}
         key=${pair%%=*}
         val=
-        [[ $pair == *=* ]] && val=${pair#*=}
+        [[ $pair == *=* ]] && val=$(relay_url_decode "${pair#*=}")
         case $key in
         port) port=$val ;;
         protocol) proto=$val ;;
+        username) [[ $user ]] || user=$val ;;
+        password) [[ $pass ]] || pass=$val ;;
         esac
     done
+    [[ $user ]] || user=user
+    # query 未提供端口时回退到 host:port / [ipv6]:port 中的端口
+    local host_port=
+    if [[ $host == \[*\]:* ]]; then
+        host_port=${host##*:}
+        host=${host%%\]*}
+        host=${host#\[}
+    elif [[ $host == \[*\] ]]; then
+        host=${host#\[}
+        host=${host%\]}
+    elif [[ $host == *:* && $host != *:*:* ]]; then
+        host_port=${host##*:}
+        host=${host%%:*}
+    fi
+    [[ $port ]] || port=$host_port
     [[ $host ]] || err "mieru 目标链接缺少服务器地址: $relay_target_link"
-    [[ $port =~ ^[0-9]+$ ]] || err "mieru 目标链接缺少有效端口: $relay_target_link"
+    [[ $port =~ ^[0-9]+$ ]] && ((port >= 1 && port <= 65535)) || err "mieru 目标链接缺少有效端口: $relay_target_link"
     [[ $pass ]] || err "mieru 目标链接缺少密码: $relay_target_link"
     relay_outbound_json=$(jq -cn \
         --arg server "$host" \
@@ -404,11 +441,14 @@ relay_parse_mieru_target() {
 }
 
 relay_write_chain_config() {
-    relay_ensure_parser
-    if [[ ! $relay_outbound_json && $relay_target_link == mierus://* ]]; then
-        relay_parse_mieru_target
+    if [[ ! $relay_outbound_json ]]; then
+        if [[ ${relay_target_link,,} == mierus://* ]]; then
+            relay_parse_mieru_target
+        else
+            relay_ensure_parser
+            relay_outbound_json=$("$relay_parser_bin" "$relay_target_link") || err "目标代理链接解析失败."
+        fi
     fi
-    [[ $relay_outbound_json ]] || relay_outbound_json=$("$relay_parser_bin" "$relay_target_link") || err "目标代理链接解析失败."
     [[ $relay_inbound_json ]] || relay_build_inbound_json
 
     relay_file="$is_conf_dir/${relay_config_prefix}${relay_name}.json"
@@ -607,6 +647,7 @@ relay_reset_change_state() {
     relay_inbound_socks_user=
     relay_uses_caddy_tls=
     relay_update_caddy_tls=
+    is_mieru_transport=
 }
 
 relay_delete_chain_config() {
